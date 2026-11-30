@@ -12,8 +12,9 @@ instrumento validado. No calcula fijaciones, sacadas, atención o comprensión.
    comprueba: `py -3.11 --version`.
 2. Extrae el ZIP completo en una carpeta, por ejemplo
    `C:\Users\vaneb\Documents\EyeTracking`.
-3. Abre `instalar.bat`. Instala las dependencias en un entorno aislado y
-   descarga el modelo oficial de Google. La primera instalación necesita Internet.
+3. Abre `instalar.bat`. Busca Python 3.11 (aunque tengas otra versión como
+   predeterminada), instala las dependencias en un entorno aislado y comprueba
+   el modelo de Google. La primera instalación necesita Internet.
 4. Cuando termine sin errores, abre `iniciar.bat`.
 
 Alternativa desde PowerShell abierto en esa carpeta:
@@ -31,6 +32,27 @@ https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/
 
 Documentación oficial del detector:
 https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker/python
+
+## Contenido de la carpeta
+
+| Archivo | Para qué sirve |
+|---|---|
+| `instalar.bat` | Crea el entorno `.venv` con Python 3.11 e instala todo (una vez por computadora). |
+| `iniciar.bat` | Abre el programa de pruebas. |
+| `generar_videos.bat` | Genera los videos con mirada que falten. |
+| `subir_drive.bat` | Configura Google Drive (`--configurar`) y copia los videos que falten. |
+| `analizador_mirada.html` | Analiza la carpeta `resultados`: doble clic, se abre en el navegador. |
+| `app.py`, `core.py`, `render.py`, `drive_sync.py` | Código del programa. |
+| `models/face_landmarker.task` | Modelo de MediaPipe (ya incluido). |
+| `config.ejemplo.json` | Ejemplo de la ruta de Drive; `subir_drive.bat --configurar` crea `config.json`. |
+| `test_core.py` | Pruebas automáticas del código. |
+
+## Analizar los resultados
+
+Abre `analizador_mirada.html` con doble clic (Chrome o Edge) y elige la carpeta
+`resultados`. Muestra la calidad de cada sesión, el mapa de calor de todas las
+sesiones, áreas de interés que dibujas sobre la pantalla y la línea de tiempo de
+cada sesión. Los archivos se leen solo en el navegador; no se envían a ningún lado.
 
 ## Antes de una sesión
 
@@ -132,6 +154,24 @@ El porcentaje de muestras en pantalla no es una medida de precisión.
 
 La webcam se procesa en memoria y no se graba. La captura de pantalla no incluye audio.
 La grabación sí incluye cualquier contenido visible en la pantalla principal.
+
+## Copia de videos a Google Drive
+
+Al terminar cada tarea, la app copia **solo** `pantalla_mirada.mp4` a una carpeta de
+Google Drive para escritorio, que lo sube a la nube por su cuenta. `pantalla.avi`,
+CSV, JSON e imágenes se quedan únicamente en la computadora.
+
+Configuración (una vez por computadora):
+1. Instala Google Drive para escritorio e inicia sesión con la cuenta del equipo.
+2. Ejecuta `subir_drive.bat --configurar`. Busca la unidad («Mi unidad») y crea
+   `config.json` con la carpeta `PAP_eyetracking_videos`. Para otra carpeta, edita
+   `config.json` (ver `config.ejemplo.json`). Ese archivo no se sube a GitHub.
+3. Comparte la carpeta en Drive solo con el equipo y el profesor (no con «cualquier
+   persona con el enlace»).
+
+En Drive quedan como `PAP_eyetracking_videos/<sesión>/<tarea>.mp4`. Cada tarea copiada
+tiene un `drive.json` con el destino. Si Drive no estaba abierto, ejecuta
+`subir_drive.bat` después: copia los videos que falten.
 
 ## Control de la posición de la cabeza
 

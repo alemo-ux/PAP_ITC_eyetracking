@@ -1,4 +1,6 @@
-﻿.venv/
+.venv/
 __pycache__/
 resultados/**/*.avi
 resultados/**/*.mp4
+# Ruta de Google Drive de cada computadora
+config.json
