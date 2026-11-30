@@ -7,6 +7,7 @@ import cv2
 from core import (GazeModel, heat_grid, validation_error, extract_features,
                   head_pose, head_deviation, head_advice, HeadMonitor)
 import render
+import drive_sync
 
 def matrix(yaw=0., pitch=0., roll=0., x=0., y=0., dist=50.):
     """Matriz 4x4 como la de MediaPipe (rotaciones en grados, traslación en cm)."""
@@ -121,6 +122,32 @@ class RenderTests(unittest.TestCase):
             p.write_text('tiempo_tarea_s,estado,x_pantalla_px,y_pantalla_px\n0.1,ok,10,20\n0.2,sin_iris,,\n')
             g=render.read_gaze(p)
             self.assertEqual(g['ok'].tolist(),[True,False]);self.assertEqual(g['nivel'].tolist(),[0,0])
+
+class DriveTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();root=Path(self.tmp.name)
+        self.task=root/'resultados'/'P001_20261109_090000_1'/'tarea_1_090500_2';self.task.mkdir(parents=True)
+        (self.task/'pantalla_mirada.mp4').write_bytes(b'video'*100)
+        (self.task/'pantalla.avi').write_bytes(b'grande')
+        self.drive=root/'MiUnidad';self.drive.mkdir();self.dest=self.drive/'PAP_videos'
+    def tearDown(self):self.tmp.cleanup()
+    def test_copies_only_mp4_and_skips_repeat(self):
+        self.assertEqual(list(drive_sync.pending_tasks(self.task.parent.parent)),[self.task])
+        res=drive_sync.copy_video(self.task,self.dest)
+        self.assertEqual(res['estado'],'copiado')
+        files=[p.name for p in self.dest.rglob('*') if p.is_file()]
+        self.assertEqual(files,['tarea_1_090500_2.mp4'])
+        self.assertTrue((self.task/'drive.json').exists())
+        self.assertEqual(drive_sync.copy_video(self.task,self.dest)['estado'],'ya_estaba')
+        self.assertEqual(list(drive_sync.pending_tasks(self.task.parent.parent)),[])
+    def test_unavailable_or_unconfigured(self):
+        missing=Path(self.tmp.name)/'G'/'Mi unidad'/'PAP'
+        self.assertEqual(drive_sync.copy_video(self.task,missing)['estado'],'no_disponible')
+        self.assertFalse(missing.parent.exists())
+        cfg=Path(self.tmp.name)/'config.json'
+        self.assertIsNone(drive_sync.drive_folder(cfg))
+        cfg.write_text('{"carpeta_drive": "%s"}'%str(self.dest).replace('\\','/'))
+        self.assertEqual(drive_sync.drive_folder(cfg),Path(str(self.dest).replace('\\','/')))
 
 if __name__=='__main__':
     unittest.main()

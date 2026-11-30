@@ -1,0 +1,1104 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analizador de Mirada</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: banda de carga + fila de filtros + pestañas; cada vista en una columna de 1200px. Datos en mono, texto en Plex Sans. */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #eef1f4; --ink: #12161b; --ink-2: #48505c; --muted: #737b88;
+  --line: #e2e6eb; --axis: #c3c9d1; --accent: #2a78d6; --accent-ink: #1c5cab; --accent-wash: rgba(42,120,214,.10);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --nodata: #bcc2ca;
+  --good: #0ca30c; --good-ink: #006300; --warn: #fab219; --warn-ink: #8a5a00; --crit: #d03b3b; --crit-ink: #a92626;
+  --good-bg: rgba(12,163,12,.10); --warn-bg: rgba(250,178,25,.16); --crit-bg: rgba(208,59,59,.10);
+  --heat-0: #ffe58a; --heat-1: #f7a531; --heat-2: #e8572a; --heat-3: #b3162a;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --r: 8px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1013; --surface: #161a1f; --surface-2: #1e232a; --ink: #eef0f3; --ink-2: #b9c0ca; --muted: #8b929d;
+  --line: #2a3038; --axis: #3b424c; --accent: #3987e5; --accent-ink: #86b6ef; --accent-wash: rgba(57,135,229,.16);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --nodata: #4a515b;
+  --good: #0ca30c; --good-ink: #4cc24c; --warn: #fab219; --warn-ink: #fab219; --crit: #e05555; --crit-ink: #f08a8a;
+  --good-bg: rgba(12,163,12,.16); --warn-bg: rgba(250,178,25,.14); --crit-bg: rgba(224,85,85,.16);
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1013; --surface: #161a1f; --surface-2: #1e232a; --ink: #eef0f3; --ink-2: #b9c0ca; --muted: #8b929d;
+  --line: #2a3038; --axis: #3b424c; --accent: #3987e5; --accent-ink: #86b6ef; --accent-wash: rgba(57,135,229,.16);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --nodata: #4a515b;
+  --good: #0ca30c; --good-ink: #4cc24c; --warn: #fab219; --warn-ink: #fab219; --crit: #e05555; --crit-ink: #f08a8a;
+  --good-bg: rgba(12,163,12,.16); --warn-bg: rgba(250,178,25,.14); --crit-bg: rgba(224,85,85,.16);
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1200px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { margin: 0; text-wrap: balance; font-weight: 600; }
+h1 { font-size: 22px; letter-spacing: -.01em; }
+h2 { font-size: 17px; }
+h3 { font-size: 14px; }
+p { margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.ink2 { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+header.top .wrap { padding-block: 18px 16px; display: grid; gap: 14px; }
+.brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.brand .eye { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-wash); align-self: center; }
+.brand p { color: var(--ink-2); flex: 1 1 320px; min-width: 0; }
+.loadrow { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+.btn.primary:hover { filter: brightness(1.06); background: var(--accent); }
+.btn.small { padding: 4px 9px; font-size: 12.5px; }
+.drop { flex: 1 1 280px; min-width: 0; border: 1.5px dashed var(--axis); border-radius: var(--r); padding: 8px 12px; color: var(--ink-2); font-size: 13px; }
+.drop.over { border-color: var(--accent); background: var(--accent-wash); }
+.privacy { font-size: 12.5px; color: var(--muted); }
+.banner { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: 6px; background: var(--warn-bg); color: var(--ink); font-size: 13px; }
+.banner b { font-weight: 600; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding-block: 14px 4px; }
+.field { display: grid; gap: 3px; }
+.field label, .lbl { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 500; }
+.field select, .field input[type=number] { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+.field input[type=number] { width: 92px; }
+.check { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; font-size: 13.5px; }
+.status { font-size: 13px; color: var(--ink-2); }
+
+nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-top: 10px; overflow-x: auto; }
+nav.tabs a { padding: 9px 12px; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; font-weight: 500; }
+nav.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+nav.tabs a:hover { color: var(--ink); }
+main { padding-block: 18px 48px; }
+.view { display: grid; gap: 18px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: grid; gap: 2px; }
+.tile .v { font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+.tile .v small { font-size: 14px; font-weight: 500; color: var(--ink-2); margin-left: 2px; }
+.tile .d { font-size: 12.5px; color: var(--muted); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; }
+.card-head p { color: var(--ink-2); font-size: 13px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.chartbox { position: relative; width: 100%; }
+.chartbox canvas { display: block; width: 100%; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--ink-2); align-items: center; }
+.legend .k { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.lk { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+th { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 500; background: var(--surface); position: sticky; top: 0; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--ink); }
+th .arr { font-size: 10px; margin-left: 3px; }
+tr:last-child td { border-bottom: 0; }
+tr.off td { opacity: .45; }
+tr.off td:first-child { opacity: 1; }
+td.r, th.r { text-align: right; }
+.code { font-weight: 600; }
+.seg { display: flex; width: 150px; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: transparent; }
+.seg span { height: 100%; display: block; }
+.seg span:first-child { border-radius: 4px 0 0 4px; }
+.seg span:last-child { border-radius: 0 4px 4px 0; }
+.seg span:only-child { border-radius: 4px; }
+.meter { width: 64px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; display: inline-block; vertical-align: middle; margin-left: 6px; }
+.meter i { display: block; height: 100%; border-radius: 3px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+.chip.good { background: var(--good-bg); color: var(--good-ink); }
+.chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.chip.crit { background: var(--crit-bg); color: var(--crit-ink); }
+.chip.none { background: var(--surface-2); color: var(--ink-2); }
+.chip svg { width: 11px; height: 11px; }
+.flag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); margin-right: 4px; }
+.flag.w { background: var(--warn-bg); color: var(--warn-ink); }
+
+.mapgrid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+@media (max-width: 860px) { .mapgrid { grid-template-columns: minmax(0,1fr); } }
+.mapcanvas { position: relative; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); touch-action: none; }
+.mapcanvas canvas { display: block; width: 100%; cursor: crosshair; }
+.side { display: grid; gap: 14px; }
+.side .field select { width: 100%; }
+.range { display: grid; gap: 2px; }
+.range input { width: 100%; accent-color: var(--accent); }
+.range .row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); }
+.aoilist { display: grid; gap: 6px; }
+.aoi { display: grid; grid-template-columns: 12px minmax(0,1fr) auto; gap: 8px; align-items: center; }
+.aoi input { border: 1px solid var(--line); background: var(--surface); border-radius: 5px; padding: 3px 7px; min-width: 0; width: 100%; }
+.aoi .x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+.aoi .x:hover { background: var(--surface-2); color: var(--ink); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.heatlegend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.heatbar { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(255,229,138,.35), var(--heat-1), var(--heat-2), var(--heat-3)); }
+.strip { display: block; }
+.note { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
+.note.w { background: var(--warn-bg); color: var(--ink); }
+
+.method { display: grid; gap: 14px; max-width: 760px; }
+.method h3 { margin-top: 6px; }
+.method p, .method li { color: var(--ink-2); }
+.method ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.method code { font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); padding: 0 4px; border-radius: 3px; }
+dl.defs { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+dl.defs dt { font-weight: 600; }
+dl.defs dd { margin: 0; color: var(--ink-2); }
+@media (max-width: 560px) { dl.defs { grid-template-columns: minmax(0,1fr); } dl.defs dd { margin-bottom: 6px; } }
+
+#tip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.14); border-radius: 6px; padding: 7px 9px; font-size: 12.5px; max-width: 260px; }
+#tip .t { color: var(--muted); font-size: 11.5px; margin-bottom: 2px; }
+#tip .r { display: flex; align-items: center; gap: 7px; }
+#tip .r b { font-family: var(--mono); font-weight: 500; }
+.copyfallback { width: 100%; height: 120px; font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.empty { padding: 28px; text-align: center; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <span class="eye" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" stroke="var(--accent)" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="var(--accent)"/></svg></span>
+      <h1>Analizador de Mirada</h1>
+      <p>Lee la carpeta <span class="num">resultados</span> del programa de eye tracking y resume calidad, mapas de calor y áreas de interés.</p>
+    </div>
+    <div class="loadrow">
+      <label class="btn primary" for="pick">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.8"/></svg>
+        Elegir carpeta resultados
+      </label>
+      <input id="pick" type="file" webkitdirectory directory multiple hidden>
+      <div class="drop" id="drop">o arrastra aquí la carpeta <span class="num">resultados</span> (también sirve una sola sesión)</div>
+    </div>
+    <p class="privacy">Los archivos se leen solo en este navegador; no se envían a ningún servidor. Si el navegador pregunta si quieres «subir» los archivos, es su aviso estándar: aquí solo se leen. Los videos (.avi, .mp4) se ignoran.</p>
+    <div class="banner" id="banner"><span aria-hidden="true">●</span><span><b>Datos de ejemplo inventados.</b> Así se ve el análisis con 6 sesiones simuladas. Elige tu carpeta <span class="num">resultados</span> para ver las tuyas.</span></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="filters" id="filters">
+    <div class="field"><label for="fTask">Tarea</label><select id="fTask"></select></div>
+    <div class="field"><label for="fThr">Excluir si error de validación &gt;</label><div><input id="fThr" type="number" min="50" max="2000" step="25" value="400"> <span class="muted small">px</span></div></div>
+    <div class="field"><label for="fMin">Duración mínima</label><div><input id="fMin" type="number" min="0" max="600" step="5" value="20"> <span class="muted small">s</span></div></div>
+    <label class="check" for="fCrit"><input id="fCrit" type="checkbox" checked> Quitar del mapa y las áreas la mirada con la cabeza en nivel crítico</label>
+    <span class="status" id="status"></span>
+  </div>
+  <nav class="tabs" aria-label="Vistas">
+    <a href="#resumen" data-view="resumen">Resumen</a>
+    <a href="#mapa" data-view="mapa">Mapa y áreas</a>
+    <a href="#linea" data-view="linea">Línea de tiempo</a>
+    <a href="#metodo" data-view="metodo">Cómo se calcula</a>
+  </nav>
+</div>
+
+<main class="wrap">
+  <!-- RESUMEN -->
+  <section class="view" id="v-resumen">
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Sesiones</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="copySessions">Copiar tabla</button></div>
+      </div>
+      <p class="ink2 small">Marca o desmarca una sesión para incluirla en todos los cálculos. Por defecto se excluyen las que superan el error de validación o la duración mínima de arriba.</p>
+      <div class="legend" id="segLegend"></div>
+      <div class="tablewrap"><table id="tblSessions"></table></div>
+      <div id="copyFallback1"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h3>Mirada en pantalla a lo largo de la tarea</h3></div>
+        <p class="ink2 small">Porcentaje del tiempo con la mirada dentro de la pantalla en cada décimo de la tarea. Línea azul: promedio de las sesiones incluidas; líneas grises: cada sesión.</p>
+        <div class="chartbox"><canvas id="cDecOn" height="220"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Cabeza fuera de posición a lo largo de la tarea</h3></div>
+        <p class="ink2 small">Porcentaje del tiempo con aviso o alerta de cabeza en cada décimo. Si sube hacia el final, la gente se va moviendo durante la prueba.</p>
+        <div class="chartbox"><canvas id="cDecHead" height="220"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Calibración y datos útiles</h3></div>
+        <p class="ink2 small">Cada punto es una sesión incluida. Un error de validación alto suele dejar menos mirada dentro de la pantalla.</p>
+        <div class="chartbox"><canvas id="cScatVal" height="240"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Movimiento de cabeza y datos útiles</h3></div>
+        <p class="ink2 small">Cada punto es una sesión incluida: tiempo con la cabeza fuera de posición contra mirada dentro de la pantalla.</p>
+        <div class="chartbox"><canvas id="cScatHead" height="240"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAPA -->
+  <section class="view" id="v-mapa" hidden>
+    <div class="mapgrid">
+      <div class="card" style="gap:8px">
+        <div class="card-head">
+          <h2 id="mapTitle">Mapa de calor</h2>
+          <div class="heatlegend"><span>menos tiempo</span><span class="heatbar"></span><span>más tiempo</span></div>
+        </div>
+        <div class="mapcanvas" id="mapWrap"><canvas id="cMap"></canvas></div>
+        <p class="muted small" id="mapCaption"></p>
+      </div>
+      <div class="side">
+        <div class="card">
+          <div class="field"><label for="mSession">Sesión</label><select id="mSession"></select></div>
+          <div class="field"><label for="mBg">Fondo</label><select id="mBg"></select></div>
+          <input id="bgFile" type="file" accept="image/*" hidden>
+          <div class="range"><div class="row"><label for="mBlur">Suavizado</label><span class="num" id="mBlurV"></span></div><input id="mBlur" type="range" min="10" max="160" step="5" value="60"></div>
+          <div class="range"><div class="row"><label for="mOp">Intensidad</label><span class="num" id="mOpV"></span></div><input id="mOp" type="range" min="10" max="100" step="5" value="75"></div>
+          <label class="check" for="mEq"><input id="mEq" type="checkbox" checked> Cada sesión pesa igual</label>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Áreas de interés</h3></div>
+          <p class="ink2 small">Arrastra sobre la imagen para dibujar un área, o usa una plantilla.</p>
+          <div class="presets">
+            <button class="btn small" data-preset="cols">3 columnas</button>
+            <button class="btn small" data-preset="rows">3 franjas</button>
+            <button class="btn small" data-preset="grid">Cuadrícula 3×3</button>
+            <button class="btn small" data-preset="khan">Navegador + página</button>
+            <button class="btn small" data-preset="clear">Borrar todas</button>
+          </div>
+          <div class="aoilist" id="aoiList"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Resultados por área</h2>
+        <button class="btn small" id="copyAoi">Copiar tabla</button>
+      </div>
+      <div id="aoiWarn"></div>
+      <div class="tablewrap"><table id="tblAoi"></table></div>
+      <div id="copyFallback2"></div>
+      <h3 style="margin-top:6px">Tiempo de mirada por sesión</h3>
+      <p class="ink2 small">Porcentaje del tiempo de la tarea que cada sesión miró cada área.</p>
+      <div class="tablewrap"><table id="tblAoiSess"></table></div>
+    </div>
+  </section>
+
+  <!-- LÍNEA -->
+  <section class="view" id="v-linea" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>Línea de tiempo de una sesión</h2>
+        <div class="field" style="min-width:220px"><label for="lSession">Sesión</label><select id="lSession"></select></div>
+      </div>
+      <div class="legend" id="tlLegend"></div>
+      <div class="chartbox"><canvas id="cTl" height="440"></canvas></div>
+      <p class="muted small">La mirada está suavizada (mediana de 5 muestras). Fuera de las líneas de borde, la mirada cayó fuera de la pantalla.</p>
+    </div>
+  </section>
+
+  <!-- MÉTODO -->
+  <section class="view" id="v-metodo" hidden>
+    <div class="card method">
+      <h2>Cómo se calcula cada número</h2>
+      <p>Todo sale de los archivos que guarda el programa en cada sesión: <code>sesion.json</code>, <code>validacion.json</code>, <code>calibracion.json</code> y, por tarea, <code>inicio.json</code>, <code>resumen.json</code> y <code>mirada.csv</code>. Cada fila de <code>mirada.csv</code> es una muestra de la cámara (unas 30 por segundo).</p>
+      <h3>Tiempo</h3>
+      <p>Cada muestra cuenta por el tiempo que pasa hasta la siguiente (máximo 0.2 s, para que un corte de la cámara no infle nada). Por eso los porcentajes son de tiempo, no de número de filas.</p>
+      <h3>Definiciones</h3>
+      <dl class="defs">
+        <dt>Mirada en pantalla</dt><dd>Tiempo con estado <code>ok</code> y coordenadas dentro del monitor, dividido entre la duración total de la tarea.</dd>
+        <dt>Fuera: arriba, abajo, izquierda, derecha</dt><dd>Mirada válida fuera del monitor, asignada al borde que más se rebasó. «Abajo» suele ser mirar el teclado o el escritorio.</dd>
+        <dt>Sin dato</dt><dd>Parpadeo, ojos cerrados o rostro no detectado.</dd>
+        <dt>Error de validación</dt><dd>Distancia promedio, en píxeles, entre los 5 puntos de validación y donde el modelo estimó la mirada. Se mide antes de la tarea, así que es la mejor precisión posible de esa sesión. En un monitor de 1920 px, 200 px son unos 4 cm.</dd>
+        <dt>Calidad</dt><dd>Buena: error ≤ 200 px. Aceptable: 200–400 px. Baja: más de 400 px. El umbral de exclusión se cambia arriba.</dd>
+        <dt>Cabeza fuera de posición</dt><dd>Tiempo con <code>cabeza_nivel</code> 1 (aviso) o 2 (crítico) según los límites del programa. Las sesiones grabadas antes del control de cabeza no tienen este dato.</dd>
+        <dt>Alertas</dt><dd>Veces que la cabeza pasó de estar bien a aviso o crítico.</dd>
+        <dt>Tiempo en un área</dt><dd>Tiempo con la mirada dentro del área, como porcentaje de la duración total de la tarea. Se usa la mirada suavizada (mediana de 5 muestras seguidas).</dd>
+        <dt>Visita</dt><dd>Permanencia continua en un área de al menos 0.1 s. Salidas de menos de 0.15 s no la cortan.</dd>
+        <dt>Primera mirada</dt><dd>Segundos desde el inicio de la tarea hasta la primera visita al área.</dd>
+        <dt>Mapa de calor</dt><dd>Densidad de tiempo de mirada dentro de la pantalla, difuminada con el suavizado elegido. Con «cada sesión pesa igual», una sesión larga no domina el mapa.</dd>
+      </dl>
+      <h3>Límites que hay que tener presentes</h3>
+      <ul>
+        <li>No se detectan fijaciones ni sacadas: son muestras crudas de una webcam.</li>
+        <li>Las coordenadas son de la pantalla, no de la página. Si la persona hizo scroll o cambió de página, una misma zona de la pantalla mostró contenido distinto en distintos momentos.</li>
+        <li>Un área más pequeña que el error de validación no se puede medir con confianza: la mirada real pudo estar en un área vecina. La tabla de áreas avisa cuando pasa.</li>
+        <li>Con monitores de tamaños distintos, todo se pasa a proporciones de la pantalla antes de combinar sesiones.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+
+<script>
+(() => {
+"use strict";
+// ---------------------------------------------------------------- utilidades
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (v, d = 0) => (v == null || !isFinite(v)) ? "—" : v.toLocaleString("es-MX", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (v, d = 0) => (v == null || !isFinite(v)) ? "—" : fmt(v * 100, d) + "%";
+const median = a => { const b = a.filter(v => v != null && isFinite(v)).sort((p, q) => p - q); if (!b.length) return null; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const mean = a => { const b = a.filter(v => v != null && isFinite(v)); return b.length ? b.reduce((s, v) => s + v, 0) / b.length : null; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k === "style") e.setAttribute("style", v); else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); } for (const k of kids) if (k != null) e.append(k); return e; };
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+const SIDES = [
+  { k: "on", name: "En pantalla", c: "--s1" },
+  { k: "up", name: "Arriba", c: "--s2" },
+  { k: "down", name: "Abajo", c: "--s3" },
+  { k: "left", name: "Izquierda", c: "--s4" },
+  { k: "right", name: "Derecha", c: "--s5" },
+  { k: "none", name: "Sin dato", c: "--nodata" },
+];
+const AOI_COLORS = ["--s1", "--s2", "--s3", "--s4", "--s5"];
+
+// ---------------------------------------------------------------- estado
+const S = {
+  sample: true, rows: [], include: {}, view: "resumen", task: null,
+  aois: store.get("am.aois", null), sort: { k: "fecha", dir: 1 },
+  bgImg: null, bgKey: "none", customBg: null,
+};
+
+// ---------------------------------------------------------------- lectura de archivos
+const WANT = new Set(["sesion.json", "validacion.json", "calibracion.json", "inicio.json", "resumen.json", "mirada.csv", "heatmap_sobre_pantalla.png"]);
+
+async function entriesFromDrop(items) {
+  const out = [];
+  const walk = (entry, path) => new Promise(res => {
+    if (entry.isFile) {
+      if (!WANT.has(entry.name)) return res();
+      entry.file(f => { out.push({ path: path + entry.name, file: f }); res(); }, () => res());
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader(); const all = [];
+      const readMore = () => reader.readEntries(async ents => {
+        if (!ents.length) { for (const e of all) await walk(e, path + entry.name + "/"); res(); }
+        else { all.push(...ents); readMore(); }
+      }, () => res());
+      readMore();
+    } else res();
+  });
+  const roots = [...items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  for (const r of roots) await walk(r, "");
+  return out;
+}
+
+function parseCSV(text) {
+  const lines = text.split(/\r?\n/);
+  const head = lines[0].replace(/^﻿/, "").split(",");
+  const idx = n => head.indexOf(n);
+  const cols = { t: idx("tiempo_tarea_s"), st: idx("estado"), xp: idx("x_pantalla_px"), yp: idx("y_pantalla_px"), xn: idx("x_normalizado"), yn: idx("y_normalizado"),
+    lv: idx("cabeza_nivel"), mo: idx("cabeza_motivo"), yaw: idx("cabeza_yaw_deg"), pitch: idx("cabeza_pitch_deg"), dist: idx("cabeza_dist_cm") };
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const L = lines[i]; if (!L) continue;
+    const f = L.split(",");
+    const t = parseFloat(f[cols.t]); if (!isFinite(t)) continue;
+    rows.push(f);
+  }
+  rows.sort((a, b) => parseFloat(a[cols.t]) - parseFloat(b[cols.t]));
+  return { cols, rows };
+}
+
+const ST = { ok: 0, parpadeo_ojo_cerrado: 1, sin_rostro: 2 };
+function buildTask(csv, W, H) {
+  const { cols, rows } = csv; const n = rows.length;
+  const t = new Float64Array(n), x = new Float32Array(n), y = new Float32Array(n), st = new Uint8Array(n), lv = new Int8Array(n);
+  const yaw = new Float32Array(n), pitch = new Float32Array(n), dist = new Float32Array(n);
+  const hasHead = cols.lv >= 0;
+  for (let i = 0; i < n; i++) {
+    const f = rows[i];
+    t[i] = parseFloat(f[cols.t]);
+    let xv = NaN, yv = NaN;
+    if (cols.xp >= 0) { xv = parseFloat(f[cols.xp]) / W; yv = parseFloat(f[cols.yp]) / H; }
+    if (!isFinite(xv) && cols.xn >= 0) { xv = parseFloat(f[cols.xn]); yv = parseFloat(f[cols.yn]); }
+    x[i] = xv; y[i] = yv;
+    const s = f[cols.st]; st[i] = (s in ST) ? ST[s] : 3;
+    if (st[i] === 0 && !(isFinite(xv) && isFinite(yv))) st[i] = 3;
+    if (hasHead) { const l = parseInt(f[cols.lv], 10); lv[i] = isFinite(l) ? l : -1; yaw[i] = parseFloat(f[cols.yaw]); pitch[i] = parseFloat(f[cols.pitch]); dist[i] = parseFloat(f[cols.dist]); }
+    else { lv[i] = -1; yaw[i] = pitch[i] = dist[i] = NaN; }
+  }
+  return { n, t, x, y, st, lv, yaw, pitch, dist, hasHead };
+}
+
+async function loadFiles(list) {
+  const files = list.filter(o => WANT.has(o.path.split("/").pop()));
+  const csvs = files.filter(o => o.path.endsWith("mirada.csv"));
+  if (!csvs.length) { setStatus("No encontré ningún mirada.csv en esa carpeta. Elige la carpeta resultados del proyecto."); return; }
+  const byPath = new Map(files.map(o => [o.path, o.file]));
+  const readJSON = async p => { const f = byPath.get(p); if (!f) return null; try { return JSON.parse(await f.text()); } catch { return null; } };
+  const rows = [];
+  let k = 0;
+  for (const c of csvs) {
+    k++; setStatus(`Leyendo ${k} de ${csvs.length} tareas…`);
+    const parts = c.path.split("/"); parts.pop();
+    const taskDir = parts.join("/"); const taskName = parts[parts.length - 1] || "tarea";
+    const sesParts = parts.slice(0, -1); const sesDir = sesParts.join("/"); const sesName = sesParts[sesParts.length - 1] || taskName;
+    const pre = d => d ? d + "/" : "";
+    const [ses, val, cal, ini, res] = await Promise.all([
+      readJSON(pre(sesDir) + "sesion.json"), readJSON(pre(sesDir) + "validacion.json"), readJSON(pre(sesDir) + "calibracion.json"),
+      readJSON(pre(taskDir) + "inicio.json"), readJSON(pre(taskDir) + "resumen.json")]);
+    const mon = (ini && ini.monitor) || (ses && ses.monitor) || { width: 1920, height: 1080 };
+    const W = +mon.width || 1920, H = +mon.height || 1080;
+    let data;
+    try { data = buildTask(parseCSV(await c.file.text()), W, H); } catch (e) { continue; }
+    if (!data.n) continue;
+    const bg = byPath.get(pre(taskDir) + "heatmap_sobre_pantalla.png") || null;
+    const code = (ses && ses.participante) || sesName.split("_")[0];
+    const created = ses && ses.creada_utc ? new Date(ses.creada_utc) : dateFromName(sesName);
+    rows.push(finishRow({
+      key: sesName + "/" + taskName, sesName, taskName, code, created, W, H, bg,
+      task: (ini && ini.tarea) || (res && res.tarea) || taskName,
+      result: res ? res.resultado : null, notes: (res && res.notas) || (ini && ini.notas) || "",
+      val: val && isFinite(val.error_medio_px) ? { mean: val.error_medio_px, max: val.error_maximo_px } : null,
+      headRef: ini && ini.cabeza_referencia ? { yaw: ini.cabeza_referencia.cabeza_yaw_deg, pitch: ini.cabeza_referencia.cabeza_pitch_deg } : null,
+      calRejected: cal && Array.isArray(cal.datos) ? cal.datos.reduce((s, d) => s + (d.rechazadas_por_cabeza || 0), 0) : null,
+      ...data,
+    }));
+  }
+  if (!rows.length) { setStatus("No se pudo leer ninguna tarea."); return; }
+  rows.sort((a, b) => (a.created ? +a.created : 0) - (b.created ? +b.created : 0));
+  S.sample = false; S.rows = rows; S.include = {}; S.task = null; S.customBg = null; S.bgKey = "none";
+  $("#banner").hidden = true;
+  afterLoad();
+  setStatus(`${rows.length} ${rows.length === 1 ? "tarea" : "tareas"} de ${new Set(rows.map(r => r.sesName)).size} sesiones leídas.`);
+}
+function dateFromName(n) { const m = /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/.exec(n); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null; }
+function setStatus(s) { $("#status").textContent = s; }
+
+// ---------------------------------------------------------------- métricas por tarea
+function finishRow(r) {
+  const n = r.n, dt = new Float32Array(n);
+  const gaps = []; for (let i = 0; i < n - 1; i++) gaps.push(r.t[i + 1] - r.t[i]);
+  const typ = median(gaps.slice(0, 2000)) || 1 / 30;
+  for (let i = 0; i < n; i++) dt[i] = i < n - 1 ? clamp(r.t[i + 1] - r.t[i], 0, 0.2) : Math.min(typ, 0.2);
+  r.dt = dt;
+  // mirada suavizada: mediana de 5 muestras válidas vecinas (dentro de 0.25 s)
+  const vi = []; for (let i = 0; i < n; i++) if (r.st[i] === 0) vi.push(i);
+  const sx = new Float32Array(n).fill(NaN), sy = new Float32Array(n).fill(NaN);
+  for (let j = 0; j < vi.length; j++) {
+    const xs = [], ys = [], i0 = vi[j];
+    for (let q = Math.max(0, j - 2); q <= Math.min(vi.length - 1, j + 2); q++) { const i = vi[q]; if (Math.abs(r.t[i] - r.t[i0]) <= 0.25) { xs.push(r.x[i]); ys.push(r.y[i]); } }
+    sx[i0] = median(xs); sy[i0] = median(ys);
+  }
+  r.sx = sx; r.sy = sy;
+  // tiempos
+  const tm = { total: 0, on: 0, up: 0, down: 0, left: 0, right: 0, none: 0, headKnown: 0, headOut: 0, headCrit: 0 };
+  let episodes = 0, prevLv = 0;
+  const T0 = r.t[0], T1 = r.t[n - 1] + dt[n - 1], D = Math.max(T1 - T0, 1e-6);
+  const dec = Array.from({ length: 10 }, () => ({ total: 0, on: 0, hk: 0, ho: 0 }));
+  for (let i = 0; i < n; i++) {
+    const d = dt[i]; tm.total += d;
+    const k = clamp(Math.floor((r.t[i] - T0) / D * 10), 0, 9); dec[k].total += d;
+    let side = "none";
+    if (r.st[i] === 0) {
+      const xv = r.x[i], yv = r.y[i];
+      if (xv >= 0 && xv < 1 && yv >= 0 && yv < 1) side = "on";
+      else { const ex = { left: -xv, right: xv - 1, up: -yv, down: yv - 1 }; side = Object.entries(ex).sort((a, b) => b[1] - a[1])[0][0]; }
+    }
+    tm[side] += d; if (side === "on") dec[k].on += d;
+    const l = r.lv[i];
+    if (l >= 0) { tm.headKnown += d; dec[k].hk += d; if (l >= 1) { tm.headOut += d; dec[k].ho += d; } if (l === 2) tm.headCrit += d; if (l >= 1 && prevLv === 0) episodes++; prevLv = l; }
+  }
+  r.tm = tm; r.dur = tm.total; r.episodes = r.hasHead ? episodes : null;
+  r.onShare = tm.on / tm.total;
+  r.headOutShare = tm.headKnown ? tm.headOut / tm.headKnown : null;
+  r.decOn = dec.map(d => d.total ? d.on / d.total : null);
+  r.decHead = dec.map(d => d.hk ? d.ho / d.hk : null);
+  return r;
+}
+
+function quality(r) {
+  if (!r.val) return { k: "none", label: "Sin validación" };
+  const e = r.val.mean;
+  if (e <= 200) return { k: "good", label: "Buena" };
+  if (e <= 400) return { k: "warn", label: "Aceptable" };
+  return { k: "crit", label: "Baja" };
+}
+function defaultInclude(r) {
+  const thr = +$("#fThr").value || 400, mn = +$("#fMin").value || 0;
+  return !!r.val && r.val.mean <= thr && r.dur >= mn && r.tm.on > 0;
+}
+const isIncluded = r => (r.key in S.include) ? S.include[r.key] : defaultInclude(r);
+const taskRows = () => S.rows.filter(r => r.task === S.task);
+const included = () => taskRows().filter(isIncluded);
+
+// ---------------------------------------------------------------- datos de ejemplo (sintéticos)
+function makeSample() {
+  let seed = 7; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const targets = [ // zonas de una página de video
+    { x: [.22, .62], y: [.22, .62], w: 55 }, { x: [.22, .7], y: [.1, .17], w: 10 }, { x: [.7, .95], y: [.2, .8], w: 12 },
+    { x: [.02, .18], y: [.2, .7], w: 8 }, { x: [.3, .7], y: [.68, .9], w: 9 }, { x: [.3, .7], y: [1.05, 1.3], w: 6 } ];
+  const totalW = targets.reduce((s, q) => s + q.w, 0);
+  const pick = () => { let r = rnd() * totalW; for (const q of targets) { if ((r -= q.w) < 0) return q; } return targets[0]; };
+  const errs = [140, 205, 260, 330, 470, 610], durs = [92, 118, 75, 104, 66, 84], res = ["completada", "completada", "completada_con_ayuda", "completada", "no_completada", "completada"];
+  return errs.map((e, s) => {
+    const W = 1920, H = 1080, n = Math.round(durs[s] * 30), noise = e / W * .55;
+    const t = new Float64Array(n), x = new Float32Array(n), y = new Float32Array(n), st = new Uint8Array(n), lv = new Int8Array(n), yaw = new Float32Array(n), pitch = new Float32Array(n), dist = new Float32Array(n);
+    let tx = .4, ty = .4, until = 0, hy = 0, hp = 0, drift = 0;
+    for (let i = 0; i < n; i++) {
+      t[i] = i / 30 + (rnd() - .5) * .004;
+      if (t[i] >= until) { const q = pick(); tx = q.x[0] + rnd() * (q.x[1] - q.x[0]); ty = q.y[0] + rnd() * (q.y[1] - q.y[0]); until = t[i] + .2 + rnd() * 1.1; }
+      drift = (t[i] / durs[s]) * (s * 1.4);
+      hy = .97 * hy + gauss() * .45; hp = .97 * hp + gauss() * .35;
+      yaw[i] = hy + drift * .8; pitch[i] = hp + drift; dist[i] = 50 - drift * .6;
+      const dev = Math.max(Math.abs(yaw[i]) / 5, Math.abs(pitch[i]) / 5);
+      lv[i] = dev >= 2 ? 2 : dev >= 1 ? 1 : 0;
+      const blink = rnd() < .025;
+      st[i] = blink ? 1 : 0;
+      x[i] = blink ? NaN : tx + gauss() * noise + yaw[i] * .004;
+      y[i] = blink ? NaN : ty + gauss() * noise + pitch[i] * .006;
+    }
+    const code = "EJ0" + (s + 1);
+    return finishRow({ key: code + "/tarea_5", sesName: code + "_ejemplo", taskName: "tarea_5", code, created: new Date(2026, 10, 9, 10 + s, 5 * s), W, H, bg: null,
+      task: "5 - Video regla 50/30/20 (ejemplo)", headRef: { yaw: 0, pitch: 0 }, result: res[s], notes: "", val: { mean: e, max: e * 1.5 }, calRejected: Math.round(rnd() * 30),
+      n, t, x, y, st, lv, yaw, pitch, dist, hasHead: true });
+  });
+}
+
+// ---------------------------------------------------------------- render general
+function afterLoad() {
+  const counts = {}; for (const r of S.rows) counts[r.task] = (counts[r.task] || 0) + 1;
+  const tasks = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+  if (!S.task || !counts[S.task]) S.task = tasks[0];
+  const sel = $("#fTask"); sel.replaceChildren(...tasks.map(t => el("option", { value: t, text: `${t} (${counts[t]})` }))); sel.value = S.task;
+  const codeCount = {}; for (const r of S.rows) { const sid = r.sesName; codeCount[r.code] = codeCount[r.code] || new Set(); codeCount[r.code].add(sid); }
+  for (const r of S.rows) r.dupCode = codeCount[r.code].size > 1;
+  if (!S.aois) S.aois = presetAois("khan");
+  renderAll();
+}
+function renderAll() {
+  fillSessionSelects(); aoiMemo = null; redrawVisible();
+}
+
+// ---------------------------------------------------------------- resumen
+function renderSummary() {
+  const all = taskRows(), inc = included();
+  const tiles = [
+    { l: "Sesiones incluidas", v: `${inc.length}`, s: ` de ${all.length}`, d: inc.length < all.length ? `${all.length - inc.length} excluidas por calidad o duración` : "todas cumplen los filtros" },
+    { l: "Tiempo analizado", v: fmtDur(inc.reduce((s, r) => s + r.dur, 0)), d: `mediana ${fmtDur(median(inc.map(r => r.dur)))} por sesión` },
+    { l: "Error de validación", v: fmt(median(inc.map(r => r.val && r.val.mean))), s: " px", d: "mediana de las sesiones incluidas" },
+    { l: "Mirada en pantalla", v: pct(median(inc.map(r => r.onShare))), d: "mediana del tiempo de la tarea" },
+    { l: "Cabeza fuera de posición", v: pct(median(inc.map(r => r.headOutShare))), d: "mediana del tiempo de la tarea" },
+  ];
+  $("#tiles").replaceChildren(...tiles.map(t => el("div", { class: "tile" }, el("span", { class: "lbl", text: t.l }), el("span", { class: "v" }, t.v, t.s ? el("small", { text: t.s }) : null), el("span", { class: "d", text: t.d }))));
+  $("#segLegend").replaceChildren(el("span", { class: "lbl", text: "Distribución de la mirada:" }), ...SIDES.map(s => el("span", { class: "k" }, el("span", { class: "sw", style: `background:var(${s.c})` }), s.name)));
+  renderSessionTable(all);
+  drawDeciles($("#cDecOn"), inc, "decOn");
+  drawDeciles($("#cDecHead"), inc.filter(r => r.hasHead), "decHead");
+  drawScatter($("#cScatVal"), inc.filter(r => r.val), r => r.val.mean, r => r.onShare, "Error de validación (px)", "Mirada en pantalla", v => fmt(v), v => pct(v));
+  drawScatter($("#cScatHead"), inc.filter(r => r.headOutShare != null), r => r.headOutShare, r => r.onShare, "Cabeza fuera de posición", "Mirada en pantalla", v => pct(v), v => pct(v));
+}
+function fmtDur(s) { if (s == null || !isFinite(s)) return "—"; s = Math.round(s); const m = Math.floor(s / 60), r = s % 60; return m ? `${m} min ${r ? r + " s" : ""}`.trim() : `${r} s`; }
+const fmtDate = d => d ? d.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }) : "—";
+const RESULT = { completada: "Completada", completada_con_ayuda: "Con ayuda", no_completada: "No completada", interrumpida: "Interrumpida", no_indicado: "No indicado" };
+
+const ICON = {
+  good: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3 5 8.6l4.6-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 5v2.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  crit: '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 4.2l3.6 3.6M7.8 4.2 4.2 7.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  none: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+};
+function chip(q) { const c = el("span", { class: "chip " + q.k }); c.innerHTML = ICON[q.k]; c.append(q.label); return c; }
+
+const COLS = [
+  { k: "inc", h: "Incluir" },
+  { k: "fecha", h: "Sesión", sort: r => r.created ? +r.created : 0 },
+  { k: "res", h: "Resultado", sort: r => r.result || "" },
+  { k: "dur", h: "Duración", sort: r => r.dur, cls: "r" },
+  { k: "val", h: "Error validación", sort: r => r.val ? r.val.mean : 1e9 },
+  { k: "dist", h: "Mirada", sort: r => r.onShare },
+  { k: "head", h: "Cabeza fuera", sort: r => r.headOutShare ?? -1 },
+  { k: "flags", h: "Avisos" },
+];
+function flagsOf(r) {
+  const f = [];
+  if (!r.hasHead) f.push(["Sin datos de cabeza (versión anterior)", false]);
+  if (!r.val) f.push(["Sin validación", true]);
+  if (r.dur < (+$("#fMin").value || 0)) f.push(["Muy corta", true]);
+  if (r.dupCode) f.push([`Código ${r.code} repetido en otra sesión`, true]);
+  if (r.tm.none / r.tm.total > .2) f.push([`${pct(r.tm.none / r.tm.total)} sin dato`, true]);
+  if (r.notes) f.push(["Nota: " + r.notes, false]);
+  return f;
+}
+function renderSessionTable(rows) {
+  const tbl = $("#tblSessions");
+  const sorted = [...rows];
+  const col = COLS.find(c => c.k === S.sort.k);
+  if (col && col.sort) sorted.sort((a, b) => { const p = col.sort(a), q = col.sort(b); return (p < q ? -1 : p > q ? 1 : 0) * S.sort.dir; });
+  const thead = el("thead", {}, el("tr", {}, ...COLS.map(c => {
+    const th = el("th", { class: (c.cls || "") + (c.sort ? " sortable" : ""), scope: "col" }, c.h);
+    if (c.sort) { th.tabIndex = 0; if (S.sort.k === c.k) th.append(el("span", { class: "arr", text: S.sort.dir > 0 ? "▲" : "▼" }));
+      const go = () => { S.sort = { k: c.k, dir: S.sort.k === c.k ? -S.sort.dir : 1 }; renderSessionTable(rows); };
+      th.addEventListener("click", go); th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }); }
+    return th; })));
+  const tbody = el("tbody");
+  for (const r of sorted) {
+    const inc = isIncluded(r);
+    const cb = el("input", { type: "checkbox", "aria-label": "Incluir " + r.code }); cb.checked = inc;
+    cb.addEventListener("change", () => { S.include[r.key] = cb.checked; renderAll(); });
+    const seg = el("div", { class: "seg", role: "img", "aria-label": SIDES.map(s => `${s.name} ${pct(r.tm[s.k] / r.tm.total)}`).join(", ") });
+    for (const s of SIDES) { const v = r.tm[s.k] / r.tm.total; if (v <= 0.002) continue; const sp = el("span", { style: `width:${v * 100}%;background:var(${s.c})` }); seg.append(sp); }
+    seg.addEventListener("pointermove", e => showTip(e, fmtCode(r), SIDES.map(s => [s.c, s.name, pct(r.tm[s.k] / r.tm.total, 1)]), "rect"));
+    seg.addEventListener("pointerleave", hideTip);
+    const q = quality(r);
+    const valCell = el("td", {}, chip(q), " ", el("span", { class: "num", text: r.val ? `${fmt(r.val.mean)} px` : "" }), r.val ? el("span", { class: "muted small num", text: ` · máx ${fmt(r.val.max)}` }) : null);
+    const headCell = el("td", {}, r.headOutShare == null ? el("span", { class: "muted", text: "—" }) : el("span", {}, el("span", { class: "num", text: pct(r.headOutShare) }),
+      el("span", { class: "meter", "aria-hidden": "true" }, el("i", { style: `width:${r.headOutShare * 100}%;background:${r.headOutShare > .3 ? "var(--crit)" : r.headOutShare > .1 ? "var(--warn)" : "var(--good)"}` })),
+      el("span", { class: "muted small", text: ` ${r.episodes} ${r.episodes === 1 ? "alerta" : "alertas"}` })));
+    const tr = el("tr", { class: inc ? "" : "off" },
+      el("td", {}, cb),
+      el("td", {}, el("span", { class: "code", text: r.code }), " ", el("span", { class: "muted small", text: fmtDate(r.created) })),
+      el("td", { text: RESULT[r.result] || r.result || "—" }),
+      el("td", { class: "r num", text: fmtDur(r.dur) }),
+      valCell,
+      el("td", {}, el("div", { style: "display:flex;gap:8px;align-items:center" }, seg, el("span", { class: "num", text: pct(r.onShare) }), el("span", { class: "muted small", text: "en pantalla" }))),
+      headCell,
+      el("td", {}, ...flagsOf(r).map(([t, w]) => el("span", { class: "flag" + (w ? " w" : ""), text: t }))));
+    tbody.append(tr);
+  }
+  tbl.replaceChildren(thead, tbody);
+}
+const fmtCode = r => `${r.code} · ${fmtDate(r.created)}`;
+
+$("#copySessions").addEventListener("click", () => {
+  const head = ["participante", "sesion", "fecha", "tarea", "incluida", "resultado", "duracion_s", "error_validacion_medio_px", "error_validacion_max_px", ...SIDES.map(s => "pct_" + s.k), "pct_cabeza_fuera", "alertas_cabeza", "muestras_calibracion_rechazadas"];
+  const lines = [head.join("\t"), ...taskRows().map(r => [r.code, r.sesName, r.created ? r.created.toISOString() : "", r.task, isIncluded(r) ? "si" : "no", r.result || "", r.dur.toFixed(1),
+    r.val ? r.val.mean.toFixed(0) : "", r.val ? r.val.max.toFixed(0) : "", ...SIDES.map(s => (100 * r.tm[s.k] / r.tm.total).toFixed(1)),
+    r.headOutShare == null ? "" : (100 * r.headOutShare).toFixed(1), r.episodes ?? "", r.calRejected ?? ""].join("\t"))];
+  copyText(lines.join("\n"), $("#copySessions"), $("#copyFallback1"));
+});
+function copyText(text, btn, fb) {
+  const done = () => { const o = btn.textContent; btn.textContent = "Copiada"; setTimeout(() => btn.textContent = o, 1600); };
+  const fallback = () => { const ta = el("textarea", { class: "copyfallback", readonly: "" }); ta.value = text; fb.replaceChildren(el("p", { class: "small ink2", text: "Copia este texto (Ctrl+C) y pégalo en Excel o Sheets:" }), ta); ta.focus(); ta.select(); };
+  try { navigator.clipboard.writeText(text).then(() => { done(); fb.replaceChildren(); }, fallback); } catch { fallback(); }
+}
+
+// ---------------------------------------------------------------- gráficas (canvas)
+function setup(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || cv.parentElement.clientWidth, h = +cv.getAttribute("height");
+  cv.style.height = h + "px"; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext("2d", { willReadFrequently: cv.id === "cTl" }); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = `11.5px ${css("--font")}`;
+  return { ctx, w, h };
+}
+function axisText(ctx, s, x, y, align = "left", base = "alphabetic") { ctx.fillStyle = css("--muted"); ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(s, x, y); }
+function emptyChart(cv, msg) { const { ctx, w, h } = setup(cv); ctx.fillStyle = css("--muted"); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(msg, w / 2, h / 2); cv.onpointermove = null; }
+
+function drawDeciles(cv, rows, key) {
+  if (!rows.length) return emptyChart(cv, key === "decHead" ? "Sin sesiones con datos de cabeza" : "Sin sesiones incluidas");
+  const { ctx, w, h } = setup(cv);
+  const m = { l: 40, r: 16, t: 10, b: 34 }, pw = w - m.l - m.r, ph = h - m.t - m.b;
+  const X = k => m.l + (k + .5) / 10 * pw, Y = v => m.t + (1 - v) * ph;
+  ctx.lineWidth = 1;
+  for (const v of [0, .25, .5, .75, 1]) { ctx.strokeStyle = v === 0 ? css("--axis") : css("--line"); ctx.beginPath(); ctx.moveTo(m.l, Math.round(Y(v)) + .5); ctx.lineTo(w - m.r, Math.round(Y(v)) + .5); ctx.stroke(); axisText(ctx, pct(v), m.l - 6, Y(v), "right", "middle"); }
+  [["inicio", 0, "left"], ["mitad", .5, "center"], ["final", 1, "right"]].forEach(([s, f, a]) => axisText(ctx, s, m.l + f * pw, h - m.b + 16, a, "alphabetic"));
+  axisText(ctx, "avance de la tarea", m.l + pw / 2, h - 3, "center", "alphabetic");
+  // sesiones
+  ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1;
+  for (const r of rows) { ctx.beginPath(); let started = false; r[key].forEach((v, k) => { if (v == null) { started = false; return; } started ? ctx.lineTo(X(k), Y(v)) : ctx.moveTo(X(k), Y(v)); started = true; }); ctx.stroke(); }
+  const avg = Array.from({ length: 10 }, (_, k) => mean(rows.map(r => r[key][k])));
+  ctx.strokeStyle = css("--s1"); ctx.lineWidth = 2; ctx.lineJoin = ctx.lineCap = "round"; ctx.beginPath(); avg.forEach((v, k) => v == null || (k ? ctx.lineTo(X(k), Y(v)) : ctx.moveTo(X(k), Y(v)))); ctx.stroke();
+  const last = 9; if (avg[last] != null) { ctx.fillStyle = css("--surface"); ctx.beginPath(); ctx.arc(X(last), Y(avg[last]), 6, 0, 7); ctx.fill(); ctx.fillStyle = css("--s1"); ctx.beginPath(); ctx.arc(X(last), Y(avg[last]), 4, 0, 7); ctx.fill(); }
+  if (avg[0] != null) { ctx.fillStyle = css("--s1"); ctx.beginPath(); ctx.arc(X(0), Y(avg[0]), 4, 0, 7); ctx.fill(); }
+  ctx.fillStyle = css("--ink"); ctx.font = `600 12px ${css("--font")}`; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+  if (avg[last] != null) ctx.fillText(pct(avg[last]), X(last) - 8, Y(avg[last]) - 6);
+  if (avg[0] != null) { ctx.textAlign = "left"; ctx.fillText(pct(avg[0]), X(0) + 8, Y(avg[0]) - 6); }
+  cv.onpointermove = e => {
+    const rect = cv.getBoundingClientRect(), px = e.clientX - rect.left;
+    const k = clamp(Math.round((px - m.l) / pw * 10 - .5), 0, 9);
+    const vals = rows.map(r => r[key][k]).filter(v => v != null);
+    showTip(e, `Décimo ${k + 1} (${k * 10}–${k * 10 + 10}% de la tarea)`, [["--s1", "Promedio", pct(avg[k], 1)], [null, "Mínimo – máximo", vals.length ? `${pct(Math.min(...vals))} – ${pct(Math.max(...vals))}` : "—"], [null, "Sesiones", String(vals.length)]], "line");
+  };
+  cv.onpointerleave = hideTip;
+}
+
+function drawScatter(cv, rows, fx, fy, xl, yl, fmx, fmy) {
+  if (rows.length < 2) return emptyChart(cv, "Se necesitan al menos 2 sesiones");
+  const { ctx, w, h } = setup(cv);
+  const m = { l: 58, r: 18, t: 10, b: 36 }, pw = w - m.l - m.r, ph = h - m.t - m.b;
+  const xs = rows.map(fx), ys = rows.map(fy);
+  let x0 = 0, x1 = Math.max(...xs); const isPct = x1 <= 1.0001 && xl.indexOf("px") < 0;
+  x1 = isPct ? Math.min(1, niceMax(x1)) : niceMax(x1);
+  const Y = v => m.t + (1 - v) * ph, X = v => m.l + (v - x0) / (x1 - x0) * pw;
+  ctx.lineWidth = 1;
+  for (const v of [0, .25, .5, .75, 1]) { ctx.strokeStyle = v === 0 ? css("--axis") : css("--line"); ctx.beginPath(); ctx.moveTo(m.l, Math.round(Y(v)) + .5); ctx.lineTo(w - m.r, Math.round(Y(v)) + .5); ctx.stroke(); axisText(ctx, pct(v), m.l - 6, Y(v), "right", "middle"); }
+  const ticks = 4; for (let i = 0; i <= ticks; i++) { const v = x0 + (x1 - x0) * i / ticks; axisText(ctx, isPct ? pct(v) : fmt(v), X(v), h - m.b + 15, i === 0 ? "left" : i === ticks ? "right" : "center"); }
+  axisText(ctx, xl, m.l + pw / 2, h - 3, "center");
+  ctx.save(); ctx.translate(9, m.t + ph / 2); ctx.rotate(-Math.PI / 2); axisText(ctx, yl, 0, 0, "center", "middle"); ctx.restore();
+  const pts = rows.map((r, i) => ({ r, x: X(xs[i]), y: Y(ys[i]) }));
+  for (const p of pts) { ctx.fillStyle = css("--surface"); ctx.beginPath(); ctx.arc(p.x, p.y, 6.5, 0, 7); ctx.fill(); ctx.fillStyle = css("--s1"); ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, 7); ctx.fill(); }
+  cv.onpointermove = e => {
+    const rect = cv.getBoundingClientRect(), px = e.clientX - rect.left, py = e.clientY - rect.top;
+    let best = null, bd = 24 * 24; for (const p of pts) { const d = (p.x - px) ** 2 + (p.y - py) ** 2; if (d < bd) { bd = d; best = p; } }
+    if (!best) return hideTip();
+    showTip(e, fmtCode(best.r), [["--s1", yl, fmy(fy(best.r))], [null, xl, fmx(fx(best.r))]], "dot");
+  };
+  cv.onpointerleave = hideTip;
+}
+function niceMax(v) { if (v <= 0) return 1; if (v <= 1) return Math.ceil(v * 10) / 10; const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+
+// tooltip
+const tip = $("#tip");
+function showTip(e, title, rows, key) {
+  tip.replaceChildren(el("div", { class: "t", text: title }), ...rows.map(([c, name, v]) => el("div", { class: "r" },
+    c ? el("span", { class: key === "rect" ? "sw" : "lk", style: `background:var(${c})` }) : el("span", { style: "width:14px;display:inline-block" }),
+    el("b", { text: v }), el("span", { class: "muted", text: name }))));
+  tip.hidden = false;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + tw > innerWidth - 8) x = e.clientX - tw - 14; if (y + th > innerHeight - 8) y = e.clientY - th - 14;
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+}
+function hideTip() { tip.hidden = true; }
+
+// ---------------------------------------------------------------- mapa y áreas
+function presetAois(kind) {
+  const mk = (name, x0, y0, x1, y1) => ({ name, x0, y0, x1, y1 });
+  if (kind === "cols") return [mk("Izquierda", 0, 0, 1 / 3, 1), mk("Centro", 1 / 3, 0, 2 / 3, 1), mk("Derecha", 2 / 3, 0, 1, 1)];
+  if (kind === "rows") return [mk("Arriba", 0, 0, 1, 1 / 3), mk("Medio", 0, 1 / 3, 1, 2 / 3), mk("Abajo", 0, 2 / 3, 1, 1)];
+  if (kind === "grid") { const a = [], n = ["arriba", "medio", "abajo"], c = ["izq.", "centro", "der."]; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) a.push(mk(`${n[j]} ${c[i]}`, i / 3, j / 3, (i + 1) / 3, (j + 1) / 3)); return a; }
+  if (kind === "khan") return [mk("Barra del navegador", 0, 0, 1, .12), mk("Menú lateral", 0, .12, .24, .95), mk("Contenido principal", .24, .12, .86, .95), mk("Lado derecho", .86, .12, 1, .95), mk("Barra de tareas", 0, .95, 1, 1)];
+  return [];
+}
+$$("[data-preset]").forEach(b => b.addEventListener("click", () => { S.aois = presetAois(b.dataset.preset); saveAois(); renderMapView(); }));
+const saveAois = () => store.set("am.aois", S.aois);
+
+function refMonitor() { const rows = included().length ? included() : taskRows(); const c = {}; for (const r of rows) { const k = r.W + "x" + r.H; c[k] = (c[k] || 0) + 1; } const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0] || "1920x1080"; const [W, H] = k.split("x").map(Number); return { W, H }; }
+
+function fillSessionSelects() {
+  const rows = taskRows(); const inc = included();
+  const ms = $("#mSession"), prev = ms.value;
+  ms.replaceChildren(el("option", { value: "*", text: `Todas las incluidas (${inc.length})` }), ...inc.map(r => el("option", { value: r.key, text: fmtCode(r) })));
+  ms.value = [...ms.options].some(o => o.value === prev) ? prev : "*";
+  const ls = $("#lSession"), lp = ls.value;
+  ls.replaceChildren(...rows.map(r => el("option", { value: r.key, text: fmtCode(r) + (isIncluded(r) ? "" : " (excluida)") })));
+  ls.value = [...ls.options].some(o => o.value === lp) ? lp : (inc[0] ? inc[0].key : rows[0] && rows[0].key);
+  const bs = $("#mBg"), bp = S.bgKey;
+  const withBg = rows.filter(r => r.bg);
+  bs.replaceChildren(el("option", { value: "none", text: "Pantalla vacía" }), ...(S.customBg ? [el("option", { value: "custom", text: "Mi captura de pantalla" })] : []),
+    ...withBg.map(r => el("option", { value: r.key, text: "Fotograma de " + r.code + " (ya trae su propio calor)" })), el("option", { value: "upload", text: "Subir una captura de pantalla…" }));
+  bs.value = [...bs.options].some(o => o.value === bp) ? bp : "none";
+}
+$("#mBg").addEventListener("change", async e => {
+  const v = e.target.value;
+  if (v === "upload") { $("#bgFile").click(); e.target.value = S.bgKey; return; }
+  await setBg(v);
+});
+$("#bgFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; S.customBg = f; fillSessionSelects(); $("#mBg").value = "custom"; await setBg("custom"); });
+async function setBg(key) {
+  S.bgKey = key; S.bgImg = null;
+  let file = null; if (key === "custom") file = S.customBg; else if (key !== "none") { const r = S.rows.find(q => q.key === key); file = r && r.bg; }
+  if (file) { S.bgImg = await new Promise(res => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = URL.createObjectURL(file); }); }
+  drawMap();
+}
+
+const heatCache = new Map();
+function sessionGrid(r, GW, GH, crit) {
+  const key = r.key + "|" + GW + "|" + crit; if (heatCache.has(key)) return heatCache.get(key);
+  const g = new Float32Array(GW * GH); let tot = 0;
+  for (let i = 0; i < r.n; i++) {
+    if (r.st[i] !== 0 || (crit && r.lv[i] === 2)) continue;
+    const xv = r.x[i], yv = r.y[i]; if (!(xv >= 0 && xv < 1 && yv >= 0 && yv < 1)) continue;
+    g[Math.floor(yv * GH) * GW + Math.floor(xv * GW)] += r.dt[i]; tot += r.dt[i];
+  }
+  const o = { g, tot }; heatCache.set(key, o); return o;
+}
+function blur(g, W, H, sig) {
+  if (sig < .3) return g;
+  const rad = Math.ceil(sig * 3), k = []; let ks = 0; for (let i = -rad; i <= rad; i++) { const v = Math.exp(-i * i / (2 * sig * sig)); k.push(v); ks += v; } for (let i = 0; i < k.length; i++) k[i] /= ks;
+  const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let i = -rad; i <= rad; i++) { const xx = x + i; if (xx >= 0 && xx < W) s += g[y * W + xx] * k[i + rad]; } tmp[y * W + x] = s; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let i = -rad; i <= rad; i++) { const yy = y + i; if (yy >= 0 && yy < H) s += tmp[yy * W + x] * k[i + rad]; } out[y * W + x] = s; }
+  return out;
+}
+function hexRGB(h) { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join(""); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+
+function mapRows() { const v = $("#mSession").value; const inc = included(); return v === "*" ? inc : inc.filter(r => r.key === v); }
+
+let drag = null;
+function drawMap() {
+  const cv = $("#cMap"), wrap = $("#mapWrap"); const { W, H } = refMonitor();
+  const w = wrap.clientWidth || 800, h = Math.round(w * H / W);
+  cv.setAttribute("height", h); const { ctx } = setup(cv);
+  // fondo
+  ctx.fillStyle = css("--surface-2"); ctx.fillRect(0, 0, w, h);
+  if (S.bgImg) { ctx.globalAlpha = .9; ctx.drawImage(S.bgImg, 0, 0, w, h); ctx.globalAlpha = 1; }
+  else {
+    ctx.strokeStyle = css("--line"); ctx.lineWidth = 1;
+    for (let i = 1; i < 12; i++) { const x = Math.round(i / 12 * w) + .5; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let j = 1; j < 8; j++) { const y = Math.round(j / 8 * h) + .5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  }
+  // calor
+  const rows = mapRows(); const crit = $("#fCrit").checked, eq = $("#mEq").checked;
+  const GW = 192, GH = Math.max(1, Math.round(GW * H / W)); const acc = new Float32Array(GW * GH); let total = 0, used = 0;
+  for (const r of rows) { const { g, tot } = sessionGrid(r, GW, GH, crit); if (!tot) continue; const f = eq ? 1 / tot : 1; for (let i = 0; i < acc.length; i++) acc[i] += g[i] * f; total += tot; used++; }
+  const sigPx = +$("#mBlur").value, sig = sigPx / W * GW; const b = blur(acc, GW, GH, sig);
+  let mx = 0; for (const v of b) if (v > mx) mx = v;
+  const op = +$("#mOp").value / 100;
+  if (mx > 0) {
+    const off = document.createElement("canvas"); off.width = GW; off.height = GH; const oc = off.getContext("2d"); const im = oc.createImageData(GW, GH);
+    const stops = ["--heat-0", "--heat-1", "--heat-2", "--heat-3"].map(n => hexRGB(css(n)));
+    for (let i = 0; i < b.length; i++) {
+      const v = b[i] / mx; if (v < .06) continue;
+      const p = clamp((v - .06) / .94, 0, 1) * 3, a = Math.min(2, Math.floor(p)), f = p - a, c0 = stops[a], c1 = stops[a + 1];
+      im.data[i * 4] = c0[0] + (c1[0] - c0[0]) * f; im.data[i * 4 + 1] = c0[1] + (c1[1] - c0[1]) * f; im.data[i * 4 + 2] = c0[2] + (c1[2] - c0[2]) * f;
+      im.data[i * 4 + 3] = 255 * op * Math.min(1, Math.pow((v - .06) / .94, .7) * 1.1);
+    }
+    oc.putImageData(im, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(off, 0, 0, w, h);
+  }
+  // áreas
+  ctx.font = `600 12px ${css("--font")}`;
+  S.aois.forEach((a, i) => {
+    const c = css(AOI_COLORS[i % AOI_COLORS.length]); const x = a.x0 * w, y = a.y0 * h, ww = (a.x1 - a.x0) * w, hh = (a.y1 - a.y0) * h;
+    ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, ww - 2, hh - 2);
+    const label = a.name || `Área ${i + 1}`; const tw = ctx.measureText(label).width;
+    if (ww > tw + 12 && hh > 22) { ctx.fillStyle = c; ctx.fillRect(x + 1, y + 1, tw + 12, 20); ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(label, x + 7, y + 11); }
+  });
+  if (drag && drag.cur) { const { x0, y0, x1, y1 } = normRect(drag); ctx.setLineDash([5, 4]); ctx.strokeStyle = css("--ink"); ctx.lineWidth = 1.5; ctx.strokeRect(x0 * w, y0 * h, (x1 - x0) * w, (y1 - y0) * h); ctx.setLineDash([]); }
+  const sel = $("#mSession").value;
+  $("#mapTitle").textContent = sel === "*" ? `Mapa de calor · ${used} sesiones` : "Mapa de calor · " + (rows[0] ? fmtCode(rows[0]) : "");
+  $("#mapCaption").textContent = (S.bgImg ? "" : `Pantalla de ${W} × ${H} px sin fondo: en «Fondo» puedes subir una captura de la página para ubicar las áreas. `) + (rows.length ? `Densidad del tiempo de mirada dentro de la pantalla (${fmtDur(total)} en total)${crit ? ", sin los momentos con la cabeza en nivel crítico" : ""}. Coordenadas de la pantalla: si hubo scroll o cambio de página, una zona mostró contenidos distintos.` : "No hay sesiones incluidas para esta tarea.");
+  cv._dims = { w, h };
+}
+function normRect(d) { return { x0: Math.min(d.a[0], d.cur[0]), y0: Math.min(d.a[1], d.cur[1]), x1: Math.max(d.a[0], d.cur[0]), y1: Math.max(d.a[1], d.cur[1]) }; }
+(() => {
+  const cv = $("#cMap");
+  const pos = e => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
+  cv.addEventListener("pointerdown", e => { drag = { a: pos(e), cur: null }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => {
+    if (drag) { drag.cur = pos(e); drawMap(); return; }
+    const [x, y] = pos(e); const hit = S.aois.map((a, i) => [a, i]).filter(([a]) => x >= a.x0 && x < a.x1 && y >= a.y0 && y < a.y1);
+    if (!hit.length) return hideTip();
+    const res = aoiResults(); showTip(e, "Área", hit.map(([a, i]) => [AOI_COLORS[i % AOI_COLORS.length], a.name || `Área ${i + 1}`, res[i] ? pct(res[i].meanDwell, 1) + " del tiempo" : "—"]), "rect");
+  });
+  cv.addEventListener("pointerleave", () => { if (!drag) hideTip(); });
+  cv.addEventListener("pointerup", () => {
+    if (drag && drag.cur) { const r = normRect(drag); if (r.x1 - r.x0 > .02 && r.y1 - r.y0 > .02) { S.aois.push({ name: `Área ${S.aois.length + 1}`, ...r }); saveAois(); } }
+    drag = null; renderMapView();
+  });
+})();
+
+function aoiVisits(r, a, crit) {
+  let dwell = 0, visits = 0, first = null, inVisit = false, vStart = 0, vDur = 0, lastIn = -1e9;
+  const close = () => { if (inVisit && vDur >= .1) { visits++; if (first == null) first = vStart - r.t[0]; } inVisit = false; vDur = 0; };
+  for (let i = 0; i < r.n; i++) {
+    if (r.st[i] !== 0 || (crit && r.lv[i] === 2)) continue;
+    const x = r.sx[i], y = r.sy[i]; if (!isFinite(x)) continue;
+    const t = r.t[i], inside = x >= a.x0 && x < a.x1 && y >= a.y0 && y < a.y1;
+    if (inside) {
+      if (!inVisit || t - lastIn > .15) { close(); inVisit = true; vStart = t; vDur = 0; }
+      vDur += r.dt[i]; dwell += r.dt[i]; lastIn = t;
+    } else if (inVisit && t - lastIn > .15) close();
+  }
+  close();
+  return { dwell: dwell / r.dur, visits, first, meanVisit: visits ? dwell / visits : null };
+}
+let aoiMemo = null;
+function aoiResults() {
+  const rows = mapRows(), crit = $("#fCrit").checked;
+  const key = rows.map(r => r.key).join(",") + "|" + crit + "|" + JSON.stringify(S.aois);
+  if (aoiMemo && aoiMemo.key === key) return aoiMemo.res;
+  const res = S.aois.map(a => {
+    const per = rows.map(r => ({ r, ...aoiVisits(r, a, crit) }));
+    const seen = per.filter(p => p.visits > 0);
+    return { per, meanDwell: mean(per.map(p => p.dwell)), seen: seen.length, n: per.length,
+      first: median(seen.map(p => p.first)), visits: median(per.map(p => p.visits)), meanVisit: median(seen.map(p => p.meanVisit)) };
+  });
+  aoiMemo = { key, res }; return res;
+}
+
+function renderMapView() {
+  $("#mBlurV").textContent = $("#mBlur").value + " px"; $("#mOpV").textContent = $("#mOp").value + "%";
+  // lista
+  $("#aoiList").replaceChildren(...S.aois.map((a, i) => {
+    const inp = el("input", { type: "text", value: a.name, "aria-label": "Nombre del área " + (i + 1), id: "aoi-n-" + i });
+    inp.addEventListener("change", () => { a.name = inp.value; saveAois(); renderMapView(); });
+    return el("div", { class: "aoi" }, el("span", { class: "sw", style: `background:var(${AOI_COLORS[i % AOI_COLORS.length]})` }), inp,
+      el("button", { class: "x", "aria-label": "Borrar " + a.name, onclick: () => { S.aois.splice(i, 1); saveAois(); renderMapView(); } }, "✕"));
+  }));
+  if (!S.aois.length) $("#aoiList").append(el("p", { class: "muted small", text: "No hay áreas. Arrastra sobre la imagen o elige una plantilla." }));
+  drawMap();
+  // tabla de áreas
+  const res = aoiResults(), rows = mapRows(); const { W, H } = refMonitor();
+  const medErr = median(rows.map(r => r.val && r.val.mean));
+  const warn = [];
+  S.aois.forEach((a, i) => { const wpx = (a.x1 - a.x0) * W, hpx = (a.y1 - a.y0) * H; if (medErr && Math.min(wpx, hpx) < medErr * 2) warn.push(a.name || `Área ${i + 1}`); });
+  $("#aoiWarn").replaceChildren(...(warn.length ? [el("p", { class: "note w", text: `Cuidado: ${warn.join(", ")} ${warn.length === 1 ? "mide" : "miden"} menos del doble del error de validación mediano (${fmt(medErr)} px) en algún lado. Parte de la mirada que cae ahí pudo ser de un área vecina.` })] : []));
+  const t = $("#tblAoi");
+  const head = el("thead", {}, el("tr", {}, ...["Área", "Tiempo de mirada", "Por sesión", "La miraron", "Primera mirada", "Visitas", "Visita típica"].map((h, i) => el("th", { class: i >= 3 ? "r" : "", text: h }))));
+  const body = el("tbody");
+  if (!rows.length || !S.aois.length) body.append(el("tr", {}, el("td", { colspan: 7, class: "empty", text: rows.length ? "Dibuja o elige áreas para ver sus resultados." : "No hay sesiones incluidas." })));
+  res.forEach((r, i) => {
+    const a = S.aois[i], c = AOI_COLORS[i % AOI_COLORS.length];
+    const strip = el("canvas", { class: "strip", width: 140, height: 22, "aria-hidden": "true" }); drawStrip(strip, r.per.map(p => p.dwell), c);
+    strip.addEventListener("pointermove", e => { const rect = strip.getBoundingClientRect(); const v = clamp((e.clientX - rect.left - 4) / (rect.width - 8), 0, 1) * stripMax(r.per.map(p => p.dwell)); const near = r.per.slice().sort((p, q) => Math.abs(p.dwell - v) - Math.abs(q.dwell - v))[0]; if (near) showTip(e, fmtCode(near.r), [[c, a.name, pct(near.dwell, 1)]], "rect"); });
+    strip.addEventListener("pointerleave", hideTip);
+    body.append(el("tr", {},
+      el("td", {}, el("span", { style: "display:inline-flex;gap:8px;align-items:center" }, el("span", { class: "sw", style: `background:var(${c})` }), a.name || `Área ${i + 1}`)),
+      el("td", { class: "num", text: pct(r.meanDwell, 1) }), el("td", {}, strip),
+      el("td", { class: "r num", text: `${r.seen} de ${r.n}` }),
+      el("td", { class: "r num", text: r.first == null ? "—" : fmt(r.first, 1) + " s" }),
+      el("td", { class: "r num", text: r.visits == null ? "—" : fmt(r.visits) }),
+      el("td", { class: "r num", text: r.meanVisit == null ? "—" : fmt(r.meanVisit, 2) + " s" })));
+  });
+  t.replaceChildren(head, body);
+  // matriz sesión × área
+  const m = $("#tblAoiSess");
+  const mh = el("thead", {}, el("tr", {}, el("th", { text: "Sesión" }), ...S.aois.map((a, i) => el("th", { class: "r" }, el("span", { style: "display:inline-flex;gap:6px;align-items:center" }, el("span", { class: "sw", style: `background:var(${AOI_COLORS[i % AOI_COLORS.length]})` }), a.name || `Área ${i + 1}`)))));
+  const mb = el("tbody");
+  rows.forEach((r, j) => mb.append(el("tr", {}, el("td", {}, el("span", { class: "code", text: r.code }), " ", el("span", { class: "muted small", text: fmtDate(r.created) })),
+    ...res.map(q => { const v = q.per[j].dwell; return el("td", { class: "r num", style: `background:color-mix(in srgb, var(--accent) ${Math.round(clamp(v, 0, 1) * 55)}%, transparent)`, text: pct(v, 1) }); }))));
+  m.replaceChildren(mh, mb);
+}
+const stripMax = vals => Math.max(.05, niceMax(Math.max(0, ...vals)));
+function drawStrip(cv, vals, c) {
+  const dpr = devicePixelRatio || 1, w = 140, h = 22; cv.style.width = w + "px"; cv.style.height = h + "px"; cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const mx = stripMax(vals);
+  ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(4, h / 2 + .5); ctx.lineTo(w - 4, h / 2 + .5); ctx.stroke();
+  ctx.fillStyle = css(c); ctx.globalAlpha = .75;
+  for (const v of vals) { const x = 4 + (v / mx) * (w - 8); ctx.beginPath(); ctx.arc(x, h / 2, 3.5, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+$("#copyAoi").addEventListener("click", () => {
+  const res = aoiResults(), rows = mapRows();
+  const lines = [["area", "pct_tiempo_promedio", "sesiones_que_la_miraron", "sesiones", "primera_mirada_mediana_s", "visitas_mediana", "visita_tipica_s", ...rows.map(r => r.code + "_" + r.sesName)].join("\t"),
+    ...res.map((r, i) => [S.aois[i].name, (100 * r.meanDwell).toFixed(1), r.seen, r.n, r.first == null ? "" : r.first.toFixed(1), r.visits ?? "", r.meanVisit == null ? "" : r.meanVisit.toFixed(2), ...r.per.map(p => (100 * p.dwell).toFixed(1))].join("\t"))];
+  copyText(lines.join("\n"), $("#copyAoi"), $("#copyFallback2"));
+});
+["#mSession"].forEach(s => $(s).addEventListener("change", renderMapView));
+["#mBlur", "#mOp"].forEach(s => $(s).addEventListener("input", () => { $("#mBlurV").textContent = $("#mBlur").value + " px"; $("#mOpV").textContent = $("#mOp").value + "%"; drawMap(); }));
+$("#mEq").addEventListener("change", drawMap);
+
+// ---------------------------------------------------------------- línea de tiempo
+function renderTimeline() {
+  const r = S.rows.find(q => q.key === $("#lSession").value);
+  const cv = $("#cTl");
+  $("#tlLegend").replaceChildren(
+    el("span", { class: "k" }, el("span", { class: "lk", style: "background:var(--s1)" }), "Mirada (suavizada)"),
+    el("span", { class: "k" }, el("span", { class: "lk", style: "background:var(--s2)" }), "Giro izq./der. (yaw)"),
+    el("span", { class: "k" }, el("span", { class: "lk", style: "background:var(--s3)" }), "Giro arriba/abajo (pitch)"),
+    el("span", { class: "k" }, el("span", { class: "sw", style: "background:var(--warn)" }), "Aviso de cabeza"),
+    el("span", { class: "k" }, el("span", { class: "sw", style: "background:var(--crit)" }), "Alerta crítica"),
+    el("span", { class: "k" }, el("span", { class: "sw", style: "background:var(--nodata)" }), "Sin dato"));
+  if (!r) return emptyChart(cv, "Sin sesiones");
+  const { ctx, w, h } = setup(cv);
+  const m = { l: 74, r: 14 }, pw = w - m.l - m.r;
+  const T0 = r.t[0], T1 = r.t[r.n - 1]; const X = t => m.l + (t - T0) / Math.max(T1 - T0, 1e-6) * pw;
+  const lanes = [{ y: 4, h: 14, k: "state" }, { y: 50, h: 100, k: "x", lab: "Mirada horizontal" }, { y: 186, h: 100, k: "y", lab: "Mirada vertical" }, { y: 322, h: 90, k: "head", lab: "Cabeza: giro respecto a la calibración" }];
+  const laneTitle = L => { ctx.fillStyle = css("--ink-2"); ctx.font = `500 12px ${css("--font")}`; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillText(L.lab, m.l, L.y - 12); ctx.font = `11.5px ${css("--font")}`; };
+  // franja de estado
+  const L0 = lanes[0];
+  for (let i = 0; i < r.n; i++) {
+    let c = null; if (r.st[i] !== 0) c = "--nodata"; else if (r.lv[i] === 2) c = "--crit"; else if (r.lv[i] === 1) c = "--warn"; if (!c) continue;
+    ctx.fillStyle = css(c); const x0 = X(r.t[i]), x1 = X(r.t[i] + r.dt[i]); ctx.fillRect(x0, L0.y, Math.max(1, x1 - x0 + .5), L0.h);
+  }
+  axisText(ctx, "Estado", m.l - 8, L0.y + L0.h / 2, "right", "middle");
+  // mirada x, y (proporción de pantalla, de -0.25 a 1.25)
+  const lo = -.25, hi = 1.25;
+  for (const L of [lanes[1], lanes[2]]) {
+    const isX = L.k === "x";
+    const Y = v => { const f = (clamp(v, lo, hi) - lo) / (hi - lo); return L.y + (isX ? 1 - f : f) * L.h; };
+    ctx.fillStyle = css("--surface-2"); ctx.fillRect(m.l, Math.min(Y(0), Y(1)), pw, Math.abs(Y(0) - Y(1)));
+    ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1;
+    for (const v of [0, 1]) { ctx.beginPath(); ctx.moveTo(m.l, Math.round(Y(v)) + .5); ctx.lineTo(w - m.r, Math.round(Y(v)) + .5); ctx.stroke(); }
+    axisText(ctx, isX ? "borde izq." : "borde sup.", m.l - 8, Y(0), "right", "middle"); axisText(ctx, isX ? "borde der." : "borde inf.", m.l - 8, Y(1), "right", "middle");
+    laneTitle(L);
+    const arr = isX ? r.sx : r.sy;
+    ctx.strokeStyle = css("--s1"); ctx.lineWidth = 1.5; ctx.lineJoin = "round"; ctx.beginPath(); let started = false, pt = -1;
+    for (let i = 0; i < r.n; i++) { const v = arr[i]; if (!isFinite(v)) { continue; } const x = X(r.t[i]), y = Y(v); if (!started || r.t[i] - pt > .3) ctx.moveTo(x, y); else ctx.lineTo(x, y); started = true; pt = r.t[i]; }
+    ctx.stroke();
+  }
+  // cabeza
+  const LH = lanes[3];
+  if (r.hasHead) {
+    const by = r.headRef && isFinite(r.headRef.yaw) ? r.headRef.yaw : 0, bp = r.headRef && isFinite(r.headRef.pitch) ? r.headRef.pitch : 0;
+    let mx = 10; for (let i = 0; i < r.n; i++) { if (isFinite(r.yaw[i])) mx = Math.max(mx, Math.abs(r.yaw[i] - by)); if (isFinite(r.pitch[i])) mx = Math.max(mx, Math.abs(r.pitch[i] - bp)); }
+    mx = Math.min(45, Math.ceil(mx / 5) * 5);
+    const Y = v => LH.y + (1 - (v + mx) / (2 * mx)) * LH.h;
+    ctx.lineWidth = 1;
+    for (const v of [-mx, 0, mx]) { ctx.strokeStyle = v === 0 ? css("--axis") : css("--line"); ctx.beginPath(); ctx.moveTo(m.l, Math.round(Y(v)) + .5); ctx.lineTo(w - m.r, Math.round(Y(v)) + .5); ctx.stroke(); axisText(ctx, (v > 0 ? "+" : "") + v + "°", m.l - 8, Y(v), "right", "middle"); }
+    laneTitle(LH);
+    // referencia: la posición guardada al calibrar (inicio.json); si falta, la mediana de los primeros 2 s
+    const ref = k => (r.headRef && isFinite(r.headRef[k])) ? r.headRef[k] : median(Array.from(r[k].subarray(0, Math.min(r.n, 60))));
+    for (const [k, c] of [["yaw", "--s2"], ["pitch", "--s3"]]) {
+      const base = ref(k) || 0; ctx.strokeStyle = css(c); ctx.lineWidth = 1.5; ctx.beginPath(); let st = false;
+      for (let i = 0; i < r.n; i += 2) { const v = r[k][i]; if (!isFinite(v)) { st = false; continue; } const x = X(r.t[i]), y = Y(clamp(v - base, -mx, mx)); st ? ctx.lineTo(x, y) : ctx.moveTo(x, y); st = true; }
+      ctx.stroke();
+    }
+  } else { laneTitle(LH); ctx.fillStyle = css("--muted"); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Esta sesión se grabó antes del control de cabeza", m.l + pw / 2, LH.y + LH.h / 2); }
+  // eje de tiempo
+  const dur = T1 - T0, step = niceMax(dur / 6); for (let s = 0; s <= dur + 1e-6; s += step) axisText(ctx, fmtDur(s), X(T0 + s), h - 6, s === 0 ? "left" : "center");
+  // interacción
+  cv.onpointermove = e => {
+    const rect = cv.getBoundingClientRect(), px = e.clientX - rect.left; if (px < m.l || px > w - m.r) return hideTip();
+    const t = T0 + (px - m.l) / pw * (T1 - T0); let lo2 = 0, hi2 = r.n - 1; while (lo2 < hi2) { const md = (lo2 + hi2) >> 1; if (r.t[md] < t) lo2 = md + 1; else hi2 = md; }
+    const i = lo2; const stName = ["ok", "parpadeo", "sin rostro", "sin dato"][r.st[i]];
+    const lvName = r.lv[i] === 2 ? "crítico" : r.lv[i] === 1 ? "aviso" : r.lv[i] === 0 ? "bien" : "—";
+    showTip(e, `${fmt(r.t[i] - T0, 1)} s`, [["--s1", "mirada (px)", isFinite(r.sx[i]) ? `${fmt(r.sx[i] * r.W)}, ${fmt(r.sy[i] * r.H)}` : stName], [null, "cabeza", lvName],
+      ...(r.hasHead ? [["--s2", "giro izq./der.", fmt(r.yaw[i] - (r.headRef ? r.headRef.yaw : 0), 1) + "°"], ["--s3", "giro arriba/abajo", fmt(r.pitch[i] - (r.headRef ? r.headRef.pitch : 0), 1) + "°"]] : [])], "line");
+    drawCursor(cv, px, h);
+  };
+  cv.onpointerleave = () => { hideTip(); renderTimeline(); };
+  cv._snap = cv.width && cv.height ? ctx.getImageData(0, 0, cv.width, cv.height) : null;
+}
+function drawCursor(cv, px, h) {
+  const ctx = cv.getContext("2d"); if (!cv._snap) return; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.putImageData(cv._snap, 0, 0); ctx.restore();
+  ctx.strokeStyle = css("--ink-2"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(px) + .5, 0); ctx.lineTo(Math.round(px) + .5, h - 18); ctx.stroke();
+}
+$("#lSession").addEventListener("change", renderTimeline);
+
+// ---------------------------------------------------------------- filtros, vistas, eventos
+$("#fTask").addEventListener("change", e => { S.task = e.target.value; heatCache.clear(); renderAll(); });
+["#fThr", "#fMin"].forEach(s => $(s).addEventListener("change", renderAll));
+$("#fCrit").addEventListener("change", () => { renderMapView(); });
+$("#pick").addEventListener("change", e => { const fs = [...e.target.files]; if (fs.length) loadFiles(fs.map(f => ({ path: f.webkitRelativePath || f.name, file: f }))); e.target.value = ""; });
+const drop = $("#drop");
+["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { if (ev === "dragleave" && e.relatedTarget) return; drop.classList.remove("over"); }));
+document.addEventListener("drop", async e => { e.preventDefault(); setStatus("Leyendo carpeta…"); const list = await entriesFromDrop(e.dataTransfer.items); loadFiles(list); });
+
+const VIEWS = ["resumen", "mapa", "linea", "metodo"];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "resumen"; S.view = v;
+  VIEWS.forEach(k => { $("#v-" + k).hidden = k !== v; });
+  $$("nav.tabs a").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  hideTip(); requestAnimationFrame(redrawVisible);
+}
+function redrawVisible() {
+  if (!S.rows.length) return;
+  if (S.view === "resumen") renderSummary(); else if (S.view === "mapa") renderMapView(); else if (S.view === "linea") renderTimeline();
+}
+addEventListener("hashchange", route);
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(redrawVisible, 150); });
+const themeRedraw = () => requestAnimationFrame(redrawVisible);
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeRedraw); } catch {}
+new MutationObserver(themeRedraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+// inicio con datos de ejemplo
+S.rows = makeSample();
+afterLoad();
+route();
+})();
+</script>
+
+</body>
+</html>

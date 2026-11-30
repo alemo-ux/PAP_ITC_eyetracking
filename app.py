@@ -28,6 +28,7 @@ from pynput import keyboard
 from core import (GazeModel, extract_features, validation_error, heat_grid,
                   FEATURE_NAMES, HEAD_NAMES, HEAD_LIMITS, HeadMonitor, head_pose)
 import render
+import drive_sync
 
 BASE=Path(__file__).resolve().parent
 MODEL=BASE/'models'/'face_landmarker.task'
@@ -218,6 +219,8 @@ class App:
         self.notes=tk.StringVar()
         self.make_video=tk.BooleanVar(value=True)
         self.beep=tk.BooleanVar(value=False)
+        self.drive_dest=drive_sync.drive_folder()
+        self.upload_drive=tk.BooleanVar(value=self.drive_dest is not None)
         self.head_state=tk.StringVar(value='')
         self.render_state=tk.StringVar(value='')
         self.build()
@@ -253,6 +256,10 @@ class App:
                         variable=self.make_video).pack(anchor='w')
         ttk.Checkbutton(f,text='Sonido de alerta cuando la cabeza se mueve demasiado',
                         variable=self.beep).pack(anchor='w')
+        drive_text=('Copiar el video con mirada a Google Drive ('+str(self.drive_dest)+')' if self.drive_dest
+                    else 'Copiar el video con mirada a Google Drive (sin configurar: ejecuta subir_drive.bat --configurar)')
+        ttk.Checkbutton(f,text=drive_text,variable=self.upload_drive,
+                        state='normal' if self.drive_dest else 'disabled').pack(anchor='w')
         ttk.Label(f,text='Tarea (prepara la página antes de iniciar):').pack(anchor='w',pady=(12,3))
         ttk.Combobox(f,textvariable=self.task,values=TASKS,state='readonly',width=58).pack(anchor='w')
         ttk.Label(f,text='Notas de la tarea:').pack(anchor='w',pady=(8,2))
@@ -523,9 +530,16 @@ class App:
 
     def start_render(self,folder):
         self.render_progress=0.;self.render_result=None
+        upload=self.upload_drive.get() and self.drive_dest is not None
         def work():
             try:
-                self.render_result=render.render_task(folder,progress=lambda p:setattr(self,'render_progress',p))
+                result=render.render_task(folder,progress=lambda p:setattr(self,'render_progress',p))
+                if upload:
+                    # Solo se copia pantalla_mirada.mp4; Google Drive para escritorio lo sube.
+                    try:result['drive']=drive_sync.copy_video(folder,self.drive_dest)
+                    except Exception as exc:
+                        traceback.print_exc();result['drive']={'estado':f'error: {exc}'}
+                self.render_result=result
             except Exception as exc:
                 traceback.print_exc();self.render_result={'error':str(exc)}
         self.render_thread=threading.Thread(target=work,daemon=True);self.render_thread.start()
@@ -590,8 +604,18 @@ class App:
                                       '(puedes calibrar, pero no iniciar otra tarea).')
             else:
                 res=self.render_result or {}
-                self.render_state.set('Error al generar el video: '+res['error'] if 'error' in res
-                                      else f"Video con mirada listo: {res.get('archivo','')} y heatmap_sobre_pantalla.png")
+                if 'error' in res:
+                    text='Error al generar el video: '+res['error']
+                else:
+                    text=f"Video con mirada listo: {res.get('archivo','')} y heatmap_sobre_pantalla.png."
+                    estado=(res.get('drive') or {}).get('estado')
+                    if estado in ('copiado','ya_estaba'):
+                        text+=' Copiado a Google Drive; Drive lo subirá en segundo plano.'
+                    elif estado=='no_disponible':
+                        text+=' No se copió a Drive: Google Drive no está abierto. Usa subir_drive.bat después.'
+                    elif estado:
+                        text+=f' No se copió a Drive ({estado}). Usa subir_drive.bat después.'
+                self.render_state.set(text)
                 self.render_thread=None
         self.root.after(40,self.tick)
     def update_head_label(self):
